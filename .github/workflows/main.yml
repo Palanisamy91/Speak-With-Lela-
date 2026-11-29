@@ -20,7 +20,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout source code
+
+      # 1. Checkout project
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -31,8 +32,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      # 3. Setup Java
-      - name: Setup Java 21
+      # 3. Setup Java 21
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,30 +55,25 @@ jobs:
       - name: Build Angular
         run: npm run build
 
-      # 8. Find Angular build output
+      # 8. Verify Angular output
       - name: Verify Angular Build
         shell: bash
         run: |
-          echo "Checking Angular build..."
+          echo "Checking Angular build output..."
 
           if [ ! -d "dist/lela-speak-assist/browser" ]; then
-            echo "Configured output folder not found."
-            echo "Searching available Angular build folders..."
-
+            echo "Expected Angular output folder not found."
+            echo "Available dist folders:"
             find dist -maxdepth 5 -type d 2>/dev/null || true
-
-            echo "Checking package.json build script..."
-            node -e "console.log(require('./package.json').scripts)"
-
             exit 1
           fi
 
           if [ ! -f "dist/lela-speak-assist/browser/index.html" ]; then
-            echo "Angular index.html not found."
+            echo "Angular index.html missing."
             exit 1
           fi
 
-          echo "Angular build verified successfully."
+          echo "Angular build successful."
 
       # 9. Verify Capacitor configuration
       - name: Verify Capacitor Configuration
@@ -85,47 +81,59 @@ jobs:
           if [ ! -f "capacitor.config.ts" ] && \
              [ ! -f "capacitor.config.json" ] && \
              [ ! -f "capacitor.config.js" ]; then
-            echo "Capacitor configuration file missing."
+            echo "Capacitor configuration missing."
             exit 1
           fi
 
-          if [ ! -d "android" ]; then
-            echo "Existing Android platform folder missing."
-            exit 1
+          echo "Capacitor configuration found."
+
+      # 10. Create Android platform only if missing
+      - name: Setup Android Platform
+        run: |
+          if [ -d "android" ] && [ -f "android/gradlew" ]; then
+            echo "Existing Android platform found."
+          else
+            echo "Android platform missing or incomplete."
+            if [ -d "android" ]; then
+              echo "Removing incomplete Android platform."
+              rm -rf android
+            fi
+            npx cap add android
           fi
 
-          if [ ! -f "android/gradlew" ]; then
-            echo "Gradle wrapper missing."
-            exit 1
-          fi
-
-      # 10. Sync existing Android platform
+      # 11. Sync Capacitor
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      # 11. Set Gradle permissions
-      - name: Set Gradle Permission
-        run: chmod +x android/gradlew
+      # 12. Verify Gradle wrapper
+      - name: Verify Gradle Wrapper
+        run: |
+          if [ ! -f "android/gradlew" ]; then
+            echo "Gradle wrapper not found."
+            exit 1
+          fi
 
-      # 12. Build Android debug APK
-      - name: Build Debug APK
+          chmod +x android/gradlew
+
+      # 13. Build Debug APK
+      - name: Build Android APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      # 13. Verify APK
+      # 14. Verify APK
       - name: Verify APK
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -f "$APK_PATH" ]; then
-            echo "APK generation failed."
+            echo "APK file not generated."
             exit 1
           fi
 
           echo "APK generated successfully."
           ls -lh "$APK_PATH"
 
-      # 14. Upload APK
+      # 15. Upload APK
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
