@@ -10,13 +10,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: lela-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Lela Speak Assist APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout GitHub project
+      # 1. Checkout source code
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -34,11 +38,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # 4. Setup Gradle cache
+      # 4. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # 5. Install Angular dependencies
+      # 5. Install dependencies
       - name: Install Dependencies
         run: npm ci
 
@@ -48,31 +52,80 @@ jobs:
 
       # 7. Build Angular application
       - name: Build Angular
-        run: npm run build -- --configuration production
+        run: npm run build
 
-      # 8. Check Android platform
-      - name: Verify Android Platform
+      # 8. Find Angular build output
+      - name: Verify Angular Build
+        shell: bash
         run: |
-          if [ ! -d "android" ]; then
-            echo "ERROR: Android platform folder is missing."
-            echo "Commit your existing android folder to GitHub."
+          echo "Checking Angular build..."
+
+          if [ ! -d "dist/lela-speak-assist/browser" ]; then
+            echo "Configured output folder not found."
+            echo "Searching available Angular build folders..."
+
+            find dist -maxdepth 5 -type d 2>/dev/null || true
+
+            echo "Checking package.json build script..."
+            node -e "console.log(require('./package.json').scripts)"
+
             exit 1
           fi
 
-      # 9. Sync Capacitor
+          if [ ! -f "dist/lela-speak-assist/browser/index.html" ]; then
+            echo "Angular index.html not found."
+            exit 1
+          fi
+
+          echo "Angular build verified successfully."
+
+      # 9. Verify Capacitor configuration
+      - name: Verify Capacitor Configuration
+        run: |
+          if [ ! -f "capacitor.config.ts" ] && \
+             [ ! -f "capacitor.config.json" ] && \
+             [ ! -f "capacitor.config.js" ]; then
+            echo "Capacitor configuration file missing."
+            exit 1
+          fi
+
+          if [ ! -d "android" ]; then
+            echo "Existing Android platform folder missing."
+            exit 1
+          fi
+
+          if [ ! -f "android/gradlew" ]; then
+            echo "Gradle wrapper missing."
+            exit 1
+          fi
+
+      # 10. Sync existing Android platform
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      # 10. Make Gradle executable
+      # 11. Set Gradle permissions
       - name: Set Gradle Permission
         run: chmod +x android/gradlew
 
-      # 11. Build APK
+      # 12. Build Android debug APK
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon
 
-      # 12. Upload APK
+      # 13. Verify APK
+      - name: Verify APK
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK_PATH" ]; then
+            echo "APK generation failed."
+            exit 1
+          fi
+
+          echo "APK generated successfully."
+          ls -lh "$APK_PATH"
+
+      # 14. Upload APK
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
